@@ -78,7 +78,7 @@ Enable format-on-save by adding this to your `settings.json`:
 ```json
 {
   "[cmake]": {
-    "editor.defaultFormatter": "cmake-fmt.cmake-fmt",
+    "editor.defaultFormatter": "paralleldimension.cmake-fmt",
     "editor.formatOnSave": true
   }
 }
@@ -92,7 +92,7 @@ cargo install cmake-fmt
 
 ### Pre-built Binaries
 
-Download pre-built binaries from [GitHub Releases](https://github.com/sandercox/cmake-fmt/releases) (coming soon).
+Download pre-built binaries from [GitHub Releases](https://github.com/sandercox/cmake-fmt/releases).
 
 Supported platforms:
 - Linux x64
@@ -239,12 +239,20 @@ Multiple config files can coexist — root-level defaults are merged with direct
 
 ### Example Config
 
-```toml
-indent_width = 2
-use_tabs = false
-command_case = "lowercase"
-max_line_length = 120
-```
+- YAML format
+  ```yaml
+  indent_width: 2
+  use_tabs: false
+  command_case: "lowercase"
+  max_line_length: 120
+  ```
+- TOML format
+  ```toml
+  indent_width = 2
+  use_tabs = false
+  command_case = "lowercase"
+  max_line_length = 120
+  ```
 
 ## Configuration Reference
 
