@@ -239,12 +239,20 @@ Multiple config files can coexist — root-level defaults are merged with direct
 
 ### Example Config
 
-```toml
-indent_width = 2
-use_tabs = false
-command_case = "lowercase"
-max_line_length = 120
-```
+- YAML format
+  ```yaml
+  indent_width: 2
+  use_tabs: false
+  command_case: "lowercase"
+  max_line_length: 120
+  ```
+- TOML format
+  ```toml
+  indent_width = 2
+  use_tabs = false
+  command_case = "lowercase"
+  max_line_length = 120
+  ```
 
 ## Configuration Reference
 
