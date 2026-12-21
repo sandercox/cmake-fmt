@@ -92,7 +92,7 @@ cargo install cmake-fmt
 
 ### Pre-built Binaries
 
-Download pre-built binaries from [GitHub Releases](https://github.com/sandercox/cmake-fmt/releases) (coming soon).
+Download pre-built binaries from [GitHub Releases](https://github.com/sandercox/cmake-fmt/releases).
 
 Supported platforms:
 - Linux x64
