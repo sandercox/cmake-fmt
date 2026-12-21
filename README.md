@@ -78,7 +78,7 @@ Enable format-on-save by adding this to your `settings.json`:
 ```json
 {
   "[cmake]": {
-    "editor.defaultFormatter": "cmake-fmt.cmake-fmt",
+    "editor.defaultFormatter": "paralleldimension.cmake-fmt",
     "editor.formatOnSave": true
   }
 }
