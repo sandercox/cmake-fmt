@@ -1,4 +1,6 @@
-use cmake_fmt::formatter::{FormatConfig, SourceGrouping, format_text};
+use cmake_fmt::formatter::{
+    FormatConfig, FormatWarning, SourceGrouping, format_text, format_text_with_diagnostics,
+};
 use std::collections::HashMap;
 
 #[test]
@@ -472,22 +474,24 @@ target_compile_definitions(mylib
 }
 
 #[test]
-fn test_idempotency_unbalanced_parens_left_alone() {
-    // Input CMake itself rejects. Formatting it would have to invent the missing
-    // closers, which is a content change, so the content guard leaves the file
-    // exactly as written — a fixed point on the first pass, however many parens
-    // are missing.
-    //
-    // Before the guard this took one pass per unclosed paren, because each pass
-    // supplied one more closer — and for a group whose text ends inside an
-    // unterminated construct (a bracket comment, a quote, a bracket argument)
-    // the closer was swallowed by it and the output grew without bound instead.
-    // Both are content changes and the guard refuses both.
+fn test_idempotency_unbalanced_parens_no_invented_closers() {
+    // Input CMake itself rejects. There is no RPAREN token, so the formatter
+    // formats what is there and does not invent the missing closers. It used to
+    // add one per pass (and, inside an unterminated construct, the closer was
+    // swallowed and the output grew without bound); the content guard stopped
+    // the growth by refusing the file. Now the output is a fixed point that
+    // still has no closer.
     let config = FormatConfig::default();
 
     for input in ["cmd((# c\n\n", "cmd(((# c\n\n", "cmd((((# c\n\n"] {
         let once = format_text(input, &config);
-        assert_eq!(once, input, "{:?} should be left exactly as written", input);
+        assert_eq!(
+            once,
+            input.trim_end_matches('\n').to_string() + "\n",
+            "{:?}",
+            input
+        );
+        assert!(!once.contains(')'), "invented a closer: {:?}", once);
         assert_eq!(once, format_text(&once, &config), "not a fixed point");
     }
 }
@@ -519,6 +523,43 @@ fn test_idempotency_unterminated_group_with_comment() {
             "still changing: {:?}",
             input
         );
+    }
+}
+
+#[test]
+fn test_unterminated_constructs_do_not_invent_closing_parens() {
+    // The lexer cannot close a comment, quote or bracket argument that reaches
+    // EOF, so the parser never sees the group's or the command's RPAREN. The
+    // formatter must leave the missing closer missing rather than writing one
+    // into the unterminated construct. Before, the content guard refused these
+    // as content changes with a "bug in cmake-fmt" warning.
+    let config = FormatConfig::default();
+
+    for input in [
+        "f((A # c",
+        "f((A #[[ c",
+        "f((A \"b )",
+        "f((A [[b )",
+        "set(V (a # c",
+        "target_sources(t PRIVATE (a.cpp # c",
+        "message(\"unclosed)",
+        "message([[unclosed)",
+    ] {
+        let (out, warnings) = format_text_with_diagnostics(input, &config);
+        assert_eq!(
+            out, input,
+            "{:?} should format without a synthetic closer",
+            input
+        );
+        assert!(
+            warnings
+                .iter()
+                .all(|w| !matches!(w, FormatWarning::ContentChanged { .. })),
+            "{:?} should not be refused by the content guard: {:?}",
+            input,
+            warnings
+        );
+        assert_eq!(format_text(&out, &config), out, "not a fixed point");
     }
 }
 

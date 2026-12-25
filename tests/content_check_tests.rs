@@ -110,9 +110,9 @@ fn test_permitted_transformations_do_not_trip_the_guard() {
 
 #[test]
 fn test_guard_leaves_the_input_untouched_when_it_fires() {
-    // A group running off the end of the file: formatting it would have to
-    // invent the closer, so nothing is written.
-    let input = "f((A # c";
+    // A command with no parentheses at all: formatting it would invent an
+    // opening paren, so nothing is written.
+    let input = "f(A) x";
     let config = FormatConfig::default();
 
     assert!(content_changed(input, &config));
@@ -125,7 +125,7 @@ fn test_guard_leaves_the_input_untouched_when_it_fires() {
 
 #[test]
 fn test_guard_reports_what_changed() {
-    let (_, warnings) = format_text_with_diagnostics("f((A # c", &FormatConfig::default());
+    let (_, warnings) = format_text_with_diagnostics("f(A) x", &FormatConfig::default());
     let detail = warnings
         .iter()
         .find_map(|w| match w {
@@ -135,7 +135,7 @@ fn test_guard_reports_what_changed() {
         .expect("expected a ContentChanged warning");
 
     // Enough to point at the command, and on one line so it reads in a log
-    assert!(detail.contains("f("), "unhelpful detail: {}", detail);
+    assert!(detail.contains('x'), "unhelpful detail: {}", detail);
     assert!(!detail.contains('\n'), "detail spans lines: {}", detail);
 }
 
@@ -146,7 +146,7 @@ fn test_guard_fails_the_run_in_place_and_leaves_the_file() {
     // or CI never learns about it.
     let tempdir = TempDir::new().expect("Failed to create tempdir");
     let path = tempdir.path().join("CMakeLists.txt");
-    let input = "f((A # c";
+    let input = "f(A) x";
     std::fs::write(&path, input).expect("Failed to write file");
 
     let output = Command::new(cmake_fmt_bin())
@@ -175,7 +175,7 @@ fn test_guard_fails_the_run_in_place_and_leaves_the_file() {
 fn test_guard_fails_the_run_on_stdin_but_still_echoes_the_buffer() {
     // An editor piping a buffer through must get its text back unchanged rather
     // than nothing, even though the run reports failure.
-    let input = "f((A # c";
+    let input = "f(A) x";
     let mut child = Command::new(cmake_fmt_bin())
         .arg("-")
         .stdin(std::process::Stdio::piped())
@@ -270,7 +270,7 @@ fn test_stdout_mode_fails_when_a_file_is_left_alone() {
     // unconditionally, so it was the one mode that said nothing was wrong.
     let tempdir = TempDir::new().expect("Failed to create tempdir");
     let path = tempdir.path().join("CMakeLists.txt");
-    let input = "f((A # c";
+    let input = "f(A) x";
     std::fs::write(&path, input).expect("Failed to write file");
 
     let output = Command::new(cmake_fmt_bin())
@@ -321,12 +321,11 @@ fn test_recasing_a_user_command_is_not_a_content_change() {
 }
 
 #[test]
-fn test_an_invented_closing_paren_is_refused() {
-    // The parser hangs a command's own parens off the invocation rather than the
-    // argument list, so a model built only from the argument list could not see
-    // the formatter supply a missing `)` — one of the bugs this guard exists
-    // for. A real corpus file (llvm/HandleLLVMOptions.cmake) ends this way,
-    // with its closing paren inside a trailing comment.
+fn test_an_unclosed_command_keeps_its_comment_paren() {
+    // A real corpus file (llvm/HandleLLVMOptions.cmake) ends a command with its
+    // closing paren inside a trailing comment. There is no RPAREN token, so the
+    // formatter must not supply one of its own: it formats the file in place
+    // and leaves the `)` where the author put it.
     let tempdir = TempDir::new().expect("Failed to create tempdir");
     let path = tempdir.path().join("CMakeLists.txt");
     let input = "set(flags\n\t/wd4324  # padded due to alignment specifier)\n";
@@ -337,11 +336,21 @@ fn test_an_invented_closing_paren_is_refused() {
         .output()
         .expect("Failed to run cmake-fmt");
 
-    assert_eq!(output.status.code(), Some(1));
     assert_eq!(
-        std::fs::read_to_string(&path).expect("read back"),
-        input,
-        "the file should be byte-identical"
+        output.status.code(),
+        Some(0),
+        "warning: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let formatted = std::fs::read_to_string(&path).expect("read back");
+    assert_eq!(
+        formatted, "set(flags\n\t/wd4324 # padded due to alignment specifier)\n",
+        "should format without adding a second closing paren"
+    );
+    assert!(
+        !formatted.contains("))\n"),
+        "invented a closing paren: {:?}",
+        formatted
     );
 }
 
@@ -509,11 +518,7 @@ fn test_the_warning_says_where_and_what() {
     // reader nothing. It now carries a line number and keeps the divergence.
     let tempdir = TempDir::new().expect("tempdir");
     let path = tempdir.path().join("CMakeLists.txt");
-    std::fs::write(
-        &path,
-        "set(A b)\nset(B c)\nset(flags\n\t/wd1  # padded due to alignment specifier)\n",
-    )
-    .expect("write");
+    std::fs::write(&path, "set(A b)\nset(B c)\nf(A) x\n").expect("write");
 
     let output = Command::new(cmake_fmt_bin())
         .args(["-i", path.to_str().unwrap()])
