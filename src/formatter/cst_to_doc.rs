@@ -971,10 +971,21 @@ fn format_command(
             ""
         };
     let paren_open = format!("{}({}", space_before, space_after);
-    let cmd_doc = RcDoc::text(formatted_name)
+    // A command the parser never saw a closing paren for is unclosed (its last
+    // argument ran to EOF inside an unterminated quote, bracket argument,
+    // bracket comment or comment). Do not invent the missing `)`: the file is
+    // already invalid, and adding one inside the unterminated construct makes
+    // the next pass add another.
+    let closed = cmd
+        .syntax()
+        .children_with_tokens()
+        .any(|child| child.kind() == SyntaxKind::RPAREN);
+    let mut cmd_doc = RcDoc::text(formatted_name)
         .append(RcDoc::text(paren_open))
-        .append(args_doc)
-        .append(RcDoc::text(")"));
+        .append(args_doc);
+    if closed {
+        cmd_doc = cmd_doc.append(RcDoc::text(")"));
+    }
 
     RcDoc::text(indent_str).append(cmd_doc)
 }
@@ -1791,41 +1802,23 @@ pub(crate) fn render_nested_group(group: &ArgumentList) -> String {
         .descendants_with_tokens()
         .any(|c| matches!(c.kind(), SyntaxKind::COMMENT | SyntaxKind::BRACKET_COMMENT));
 
+    // Only a real RPAREN token closes the group. A `)` that sits inside an
+    // unterminated comment, quote or bracket argument is not a token, and a
+    // group without one is unclosed: emit its text without inventing a closer.
+    let closed = group
+        .syntax()
+        .children_with_tokens()
+        .any(|child| child.kind() == SyntaxKind::RPAREN);
+
     if has_comment {
-        let mut text = group.syntax().text().to_string();
-
-        // If the parser never saw the group's closing paren, the verbatim text
-        // ends inside the open line comment. The caller's closing paren would
-        // then land inside that comment rather than becoming a real token, so
-        // the next run would append another one, and the next — the file grows
-        // by a byte per run and `--check` never goes green. Close it here, on
-        // its own line so it stays outside the comment.
-        //
-        // Asked of the last token rather than the last character, and the
-        // difference is the whole fix. In `f((A # c)` with no trailing newline
-        // the group's verbatim text *does* end in `)` — comment text, not an
-        // RPAREN — so testing the character calls the group closed, no `)` is
-        // appended, and the caller's lands inside the comment. The next run
-        // appends another, and the next: one byte per run, for ever.
-        //
-        // A trailing newline hides it, because the group's last token is then
-        // the NEWLINE and both spellings agree. That is why the earlier claim
-        // that nothing separates them was wrong — every shape tried had one.
-        let terminated = group
-            .syntax()
-            .last_token()
-            .is_some_and(|token| token.kind() == SyntaxKind::RPAREN);
-        if !terminated {
-            if !text.ends_with('\n') {
-                text.push('\n');
-            }
-            text.push(')');
-        }
-
-        return text;
+        return group.syntax().text().to_string();
     }
 
-    format!("({})", collect_logical_args(group).join(" "))
+    if closed {
+        format!("({})", collect_logical_args(group).join(" "))
+    } else {
+        format!("({}", collect_logical_args(group).join(" "))
+    }
 }
 
 /// Detect the mode keyword for multi-mode commands
